@@ -1,52 +1,82 @@
+from pathlib import Path
+import numpy as np
 import pandas as pd
+from sklearn.impute import SimpleImputer
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
-from sklearn.impute import SimpleImputer
 class DataSetManager:
-    def __init__(self, path="data/dataset_phishing.csv", target="status", test_size=0.2, random_state=42):
-        self.path = path
-        self.target = target
-        self.test_size = test_size
-        self.random_state = random_state
-        self.df = None
-        self.cleaned = False
+    TARGETS={"status":{"legitimate":0,"phishing":1},"class":{"B":0,"S":1}}
+    CLASS_NAMES={"status":["Legitimate","Phishing"],"class":["Benign","Malware"]}
+    def __init__(self,file_path="data/dataset_phishing.csv",test_size=0.2,random_state=42,drop_duplicates=True):
+        self.file_path=Path(file_path)
+        self.name=self.file_path.stem
+        self.test_size=test_size
+        self.random_state=random_state
+        self.drop_duplicates=drop_duplicates
+        self.data=None
+        self.df=None
+        self.target=None
+        self.class_names=None
+        self.feature_names=None
+        self.imputer=None
+        self.scaler=None
     def load_data(self):
-        self.df = pd.read_csv(self.path)
-        return self.df
+        self.data=pd.read_csv(self.file_path,low_memory=False)
+        found=[column for column in self.TARGETS if column in self.data.columns]
+        if not found:
+            raise ValueError("Target column 'status' or 'class' not found")
+        self.target=found[0]
+        self.class_names=self.CLASS_NAMES[self.target]
+        return self.data
     def inspect(self):
-        print("Shape:", self.df.shape)
-        print(self.df.dtypes.value_counts())
-        print("Missing values:", int(self.df.isnull().sum().sum()))
-        print("Duplicate rows:", int(self.df.duplicated().sum()))
-        print(self.df[self.target].value_counts())
-    def outlier_summary(self, top=10):
-        numeric = self.df.select_dtypes("number").drop(columns=[self.target], errors="ignore")
-        q1 = numeric.quantile(0.25)
-        q3 = numeric.quantile(0.75)
-        iqr = q3 - q1
-        mask = (numeric < q1 - 1.5 * iqr) | (numeric > q3 + 1.5 * iqr)
-        return mask.sum().sort_values(ascending=False).head(top)
-    def clean(self):
-        if self.cleaned:
-            return self.df
-        self.df = self.df.drop(columns=["url"], errors="ignore").drop_duplicates()
-        self.df[self.target] = self.df[self.target].map({"phishing": 1, "legitimate": 0})
-        constant = [c for c in self.df.columns if self.df[c].nunique() <= 1]
-        self.df = self.df.drop(columns=constant).reset_index(drop=True)
-        self.cleaned = True
-        return self.df
-    def prepare_data(self, scale=False):
-        if self.df is None:
+        if self.data is None:
             self.load_data()
-        self.clean()
-        X = self.df.drop(columns=[self.target])
-        y = self.df[self.target]
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=self.test_size, stratify=y, random_state=self.random_state)
-        imputer = SimpleImputer(strategy="median").fit(X_train)
-        X_train = pd.DataFrame(imputer.transform(X_train), columns=X.columns, index=X_train.index)
-        X_test = pd.DataFrame(imputer.transform(X_test), columns=X.columns, index=X_test.index)
+        print("Dataset:",self.name)
+        print("Shape:",self.data.shape)
+        print("Data types:")
+        print(self.data.dtypes.value_counts())
+        print("Missing values:",int(self.data.replace("?",np.nan).isna().sum().sum()))
+        print("Duplicate rows:",int(self.data.duplicated().sum()))
+        print("Class distribution:")
+        print(self.data[self.target].value_counts())
+    def clean(self):
+        if self.data is None:
+            self.load_data()
+        data=self.data.drop_duplicates() if self.drop_duplicates else self.data
+        y=data[self.target].map(self.TARGETS[self.target])
+        if y.isna().any():
+            raise ValueError("Unknown label in target column")
+        X=data.drop(columns=[self.target,"url"],errors="ignore")
+        X=X.apply(pd.to_numeric,errors="coerce").replace([np.inf,-np.inf],np.nan)
+        self.df=X.assign(**{self.target:y.astype(int)})
+        return self.df
+    def outlier_summary(self):
+        if self.df is None:
+            self.clean()
+        X=self.df.drop(columns=self.target)
+        X=X.loc[:,X.nunique()>2]
+        if X.empty:
+            return "No outlier check needed: all features are binary"
+        q1=X.quantile(0.25)
+        q3=X.quantile(0.75)
+        outliers=((X<q1-1.5*(q3-q1))|(X>q3+1.5*(q3-q1))).sum()
+        return outliers.sort_values(ascending=False).head(10)
+    def split_data(self):
+        if self.df is None:
+            self.clean()
+        X=self.df.drop(columns=self.target)
+        y=self.df[self.target]
+        return train_test_split(X,y,test_size=self.test_size,random_state=self.random_state,stratify=y)
+    def prepare_data(self,scale=True):
+        X_train,X_test,y_train,y_test=self.split_data()
+        self.imputer=SimpleImputer(strategy="most_frequent",keep_empty_features=True)
+        self.feature_names=list(X_train.columns)
+        train=self.imputer.fit_transform(X_train)
+        test=self.imputer.transform(X_test)
         if scale:
-            scaler = StandardScaler().fit(X_train)
-            X_train = pd.DataFrame(scaler.transform(X_train), columns=X.columns, index=X_train.index)
-            X_test = pd.DataFrame(scaler.transform(X_test), columns=X.columns, index=X_test.index)
-        return X_train, X_test, y_train, y_test
+            self.scaler=StandardScaler()
+            train=self.scaler.fit_transform(train)
+            test=self.scaler.transform(test)
+        X_train=pd.DataFrame(train,columns=self.feature_names,index=X_train.index)
+        X_test=pd.DataFrame(test,columns=self.feature_names,index=X_test.index)
+        return X_train,X_test,y_train,y_test

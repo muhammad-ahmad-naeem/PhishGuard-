@@ -1,5 +1,6 @@
 from sklearn.preprocessing import StandardScaler
 from src.dataset_manager import DataSetManager
+from src.dataset_manager import DataSetManager
 from src.visualizer import Visualizer
 from src.model_benchmark import ModelBenchmark
 

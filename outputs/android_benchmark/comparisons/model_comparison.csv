@@ -1,0 +1,8 @@
+Model,Scaled,Train Accuracy,Test Accuracy,Overfit Gap,Precision,Recall,F1-Score,TP,TN,FP,FN,Tree Depth
+Random Forest (100 trees),False,0.9998,0.9766,0.0232,0.9844,0.9157,0.9488,315,1104,5,29,
+Logistic Regression (Scaled),True,0.9797,0.9697,0.01,0.9518,0.9186,0.9349,316,1093,16,28,
+Logistic Regression (Unscaled),False,0.9764,0.9663,0.0101,0.9511,0.9041,0.927,311,1093,16,33,
+KNN (k=3),True,0.9819,0.9663,0.0156,0.9511,0.9041,0.927,311,1093,16,33,
+KNN (k=5),True,0.9757,0.9635,0.0122,0.9533,0.8895,0.9203,306,1094,15,38,
+Decision Tree (Unconstrained),False,0.9998,0.9422,0.0576,0.8693,0.8895,0.8793,306,1063,46,38,48.0
+"Decision Tree (depth=4, min_leaf=10)",False,0.9117,0.9023,0.0094,0.759,0.8605,0.8065,296,1015,94,48,4.0
